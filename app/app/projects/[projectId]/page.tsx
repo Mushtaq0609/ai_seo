@@ -7,6 +7,7 @@ import { getProjectGscStatus } from "@/lib/services/gsc-service";
 import { getProjectGa4Status } from "@/lib/services/ga4-service";
 import { ProjectGscPanel } from "@/components/ProjectGscPanel";
 import { ProjectGa4Panel } from "@/components/ProjectGa4Panel";
+import { ClearProjectDataButton } from "@/components/ClearProjectDataButton";
 
 type PageProps = {
   params: Promise<{ projectId: string }>;
@@ -84,6 +85,12 @@ export default async function ProjectDetailPage({ params, searchParams }: PagePr
             className="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
           >
             SEO Analysis
+          </Link>
+          <Link
+            href={`/app/projects/${project.id}/technical`}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Technical SEO
           </Link>
           <Link
             href={`/app/projects/${project.id}/reports`}
@@ -257,6 +264,13 @@ export default async function ProjectDetailPage({ params, searchParams }: PagePr
             >
               View Performance Charts
             </Link>
+          </div>
+          <div className="mt-5 border-t border-slate-200 pt-4">
+            <ClearProjectDataButton
+              projectId={project.id}
+              projectName={project.name}
+              canManage={detail.role === "OWNER" || detail.role === "ADMIN"}
+            />
           </div>
         </div>
       </div>

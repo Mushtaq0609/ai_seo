@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AnalyticsTrendChart, type TimeSeriesPoint } from "@/components/AnalyticsTrendChart";
 import type { MetricDelta } from "@/lib/analytics/calculations";
 
-type TabType = "queries" | "pages" | "countries" | "devices";
+type TabType = "queries" | "movements" | "pages" | "countries" | "devices";
 
 interface OverviewResponse {
   ranges: {
@@ -45,6 +45,28 @@ interface QueryRow {
   ctr: MetricDelta;
   position: MetricDelta;
   topPages: Array<{ pageUrl: string; normalizedPath: string; clicks: number; impressions: number }>;
+}
+
+interface QueryMovementRow {
+  query: string;
+  bucket: "lost" | "gained" | "needs_work";
+  reason: string;
+  clicks: MetricDelta;
+  impressions: MetricDelta;
+  ctr: MetricDelta;
+  position: MetricDelta;
+  topPages: Array<{ pageUrl: string; normalizedPath: string; clicks: number; impressions: number }>;
+}
+
+interface QueryMovementsResponse {
+  counts: {
+    all: number;
+    lost: number;
+    gained: number;
+    needsWork: number;
+  };
+  total: number;
+  rows: QueryMovementRow[];
 }
 
 interface PageRow {
@@ -162,6 +184,8 @@ export function AnalyticsDashboardClient({
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [queriesData, setQueriesData] = useState<{ total: number; rows: QueryRow[] } | null>(null);
+  const [movementsData, setMovementsData] = useState<QueryMovementsResponse | null>(null);
+  const [movementBucket, setMovementBucket] = useState<"all" | "lost" | "gained" | "needs_work">("all");
   const [pagesData, setPagesData] = useState<{ total: number; rows: PageRow[] } | null>(null);
   const [countriesData, setCountriesData] = useState<CountriesResponse | null>(null);
   const [devicesData, setDevicesData] = useState<DevicesResponse | null>(null);
@@ -224,14 +248,18 @@ export function AnalyticsDashboardClient({
   useEffect(() => {
     let cancelled = false;
     setLoadingTable(true);
+    const endpoint = activeTab === "movements" ? "query-movements" : activeTab;
     const qs = buildQueryString({
       search: debouncedSearch,
-      sort,
+      sort: activeTab === "movements" ? "impact" : sort,
       dir,
       page,
       pageSize: 25,
+      ...(activeTab === "movements" && movementBucket !== "all"
+        ? { bucket: movementBucket }
+        : {}),
     });
-    fetch(`/api/projects/${projectId}/analytics/${activeTab}?${qs}`)
+    fetch(`/api/projects/${projectId}/analytics/${endpoint}?${qs}`)
       .then(async (res) => {
         const data = await res.json();
         if (cancelled) return;
@@ -240,6 +268,7 @@ export function AnalyticsDashboardClient({
           return;
         }
         if (activeTab === "queries") setQueriesData(data);
+        else if (activeTab === "movements") setMovementsData(data);
         else if (activeTab === "pages") setPagesData(data);
         else if (activeTab === "countries") setCountriesData(data);
         else setDevicesData(data);
@@ -254,7 +283,7 @@ export function AnalyticsDashboardClient({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, appliedRange, activeTab, debouncedSearch, sort, dir, page]);
+  }, [projectId, appliedRange, activeTab, debouncedSearch, sort, dir, page, movementBucket]);
 
   function selectPreset(nextPreset: string) {
     setPreset(nextPreset);
@@ -287,7 +316,7 @@ export function AnalyticsDashboardClient({
   }
 
   const exportUrl = `/api/projects/${projectId}/analytics/export?${buildQueryString({
-    type: activeTab,
+    type: activeTab === "movements" ? "queries" : activeTab,
     search: debouncedSearch,
     sort,
     dir,
@@ -296,6 +325,8 @@ export function AnalyticsDashboardClient({
   const totalItems =
     activeTab === "queries"
       ? queriesData?.total ?? 0
+      : activeTab === "movements"
+      ? movementsData?.total ?? 0
       : activeTab === "pages"
       ? pagesData?.total ?? 0
       : 0;
@@ -563,7 +594,7 @@ export function AnalyticsDashboardClient({
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
           <div className="flex flex-wrap gap-1.5">
-            {(["queries", "pages", "countries", "devices"] as TabType[]).map((t) => (
+            {(["queries", "movements", "pages", "countries", "devices"] as TabType[]).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -578,21 +609,97 @@ export function AnalyticsDashboardClient({
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
-                {t === "pages" ? "Landing Pages" : t}
+                {t === "pages"
+                  ? "Landing Pages"
+                  : t === "movements"
+                  ? "Query Movements"
+                  : t}
               </button>
             ))}
           </div>
 
-          {(activeTab === "queries" || activeTab === "pages") && (
+          {(activeTab === "queries" || activeTab === "movements" || activeTab === "pages") && (
             <input
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={`Filter ${activeTab}...`}
+              placeholder={`Filter ${activeTab === "movements" ? "query movements" : activeTab}...`}
               className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
             />
           )}
         </div>
+
+        {activeTab === "movements" && movementsData && (
+          <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                {
+                  id: "lost" as const,
+                  label: "Lost Queries",
+                  sub: "Dropped 70%+ or disappeared",
+                  count: movementsData.counts.lost,
+                  activeClass: "border-rose-300 bg-rose-50 text-rose-900",
+                },
+                {
+                  id: "gained" as const,
+                  label: "Gained Queries",
+                  sub: "New or up 100%+",
+                  count: movementsData.counts.gained,
+                  activeClass: "border-emerald-300 bg-emerald-50 text-emerald-900",
+                },
+                {
+                  id: "needs_work" as const,
+                  label: "Needs Work",
+                  sub: "Low CTR (pos 4–20) or position drop",
+                  count: movementsData.counts.needsWork,
+                  activeClass: "border-amber-300 bg-amber-50 text-amber-900",
+                },
+              ].map((card) => {
+                const selected = movementBucket === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => {
+                      setMovementBucket(selected ? "all" : card.id);
+                      setPage(1);
+                    }}
+                    className={`rounded-xl border p-3.5 text-left transition-colors ${
+                      selected
+                        ? card.activeClass
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        {card.label}
+                      </span>
+                      <span className="text-xl font-bold text-slate-900 tabular-nums">
+                        {card.count.toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{card.sub}</p>
+                  </button>
+                );
+              })}
+            </div>
+            {movementBucket !== "all" && (
+              <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
+                <span>Showing only filtered queries ({movementsData.total} matching).</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMovementBucket("all");
+                    setPage(1);
+                  }}
+                  className="font-medium text-indigo-600 hover:underline"
+                >
+                  Show all movements ({movementsData.counts.all})
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           {loadingTable ? (
@@ -677,6 +784,80 @@ export function AnalyticsDashboardClient({
                           ) : (
                             <span className="text-xs text-slate-400">—</span>
                           )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )
+          ) : activeTab === "movements" ? (
+            !movementsData || movementsData.rows.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                No notable query movements (&ge; 50 impressions) found for this comparison window.
+              </div>
+            ) : (
+              <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Query & Landing Pages</th>
+                    <th className="px-4 py-3">Status & Reason</th>
+                    <th className="px-4 py-3 text-right">Clicks</th>
+                    <th className="px-4 py-3 text-right">Impressions</th>
+                    <th className="px-4 py-3 text-right">Avg Position</th>
+                    <th className="px-4 py-3 text-right">CTR</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {movementsData.rows.map((row) => {
+                    const badgeStyle =
+                      row.bucket === "lost"
+                        ? "bg-rose-100 text-rose-800"
+                        : row.bucket === "gained"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800";
+                    const badgeText =
+                      row.bucket === "lost"
+                        ? "Lost"
+                        : row.bucket === "gained"
+                        ? "Gained"
+                        : "Needs Work";
+                    return (
+                      <tr key={row.query} className="hover:bg-slate-50 align-top">
+                        <td className="px-4 py-3 font-medium text-slate-900">
+                          <div>{row.query}</div>
+                          {row.topPages.length > 0 && (
+                            <div className="mt-1 space-y-0.5 text-xs font-normal text-slate-500">
+                              {row.topPages.map((tp) => (
+                                <div key={tp.pageUrl}>{tp.normalizedPath}</div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${badgeStyle}`}>
+                            {badgeText}
+                          </span>
+                          <div className="mt-1 text-xs text-slate-600">{row.reason}</div>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <div>{row.clicks.current.toLocaleString()}</div>
+                          <DeltaBadge delta={row.clicks} />
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <div>{row.impressions.current.toLocaleString()}</div>
+                          <DeltaBadge delta={row.impressions} />
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <div>{row.position.current > 0 ? row.position.current.toFixed(1) : "—"}</div>
+                          {row.position.previous > 0 && (
+                            <div className="text-xs text-slate-400">
+                              Prev: {row.position.previous.toFixed(1)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {(row.ctr.current * 100).toFixed(2)}%
                         </td>
                       </tr>
                     );
@@ -894,7 +1075,7 @@ export function AnalyticsDashboardClient({
           )}
         </div>
 
-        {(activeTab === "queries" || activeTab === "pages") && totalItems > 0 && (
+        {(activeTab === "queries" || activeTab === "movements" || activeTab === "pages") && totalItems > 0 && (
           <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-xs text-slate-600">
             <span>
               Page {page} of {totalPages} ({totalItems.toLocaleString()} total)

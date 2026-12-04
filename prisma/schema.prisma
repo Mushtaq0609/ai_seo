@@ -86,6 +86,12 @@ enum BillingProviderType {
   NONE
 }
 
+enum TechnicalAuditStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
 model Plan {
   id                String                  @id @default(cuid()) @db.VarChar(30)
   code              String                  @unique @db.VarChar(50)
@@ -119,6 +125,7 @@ model User {
   googleConnections       GoogleConnection[]
   triggeredAnalysisRuns   AnalysisRun[]
   reports                 Report[]
+  technicalAuditRuns      TechnicalAuditRun[]
   auditLogs               AuditLog[]
 
   @@map("users")
@@ -185,6 +192,8 @@ model Workspace {
   aiInterpretations AiFindingInterpretation[]
   aiUsageLogs       AiUsageLog[]
   reports           Report[]
+  technicalAuditRuns  TechnicalAuditRun[]
+  technicalPageAudits TechnicalPageAudit[]
   subscription      WorkspaceSubscription?
   monthlyUsages     MonthlyUsage[]
   auditLogs         AuditLog[]
@@ -238,6 +247,8 @@ model Project {
   aiRunSummaries       AiRunSummary[]
   aiUsageLogs          AiUsageLog[]
   reports              Report[]
+  technicalAuditRuns   TechnicalAuditRun[]
+  technicalPageAudits  TechnicalPageAudit[]
 
   @@index([workspaceId, createdAt])
   @@map("projects")
@@ -741,4 +752,76 @@ model MonthlyUsage {
   @@unique([workspaceId, periodKey])
   @@index([periodKey])
   @@map("monthly_usage")
+}
+
+model TechnicalAuditRun {
+  id                  String               @id @default(cuid()) @db.VarChar(30)
+  workspaceId         String               @map("workspace_id") @db.VarChar(30)
+  projectId           String               @map("project_id") @db.VarChar(30)
+  triggeredByUserId   String               @map("triggered_by_user_id") @db.VarChar(30)
+  status              TechnicalAuditStatus @default(COMPLETED)
+  pagesChecked        Int                  @default(0) @map("pages_checked") @db.UnsignedInt
+  criticalIssuesCount Int                  @default(0) @map("critical_issues_count") @db.UnsignedInt
+  warningsCount       Int                  @default(0) @map("warnings_count") @db.UnsignedInt
+  robotsTxtFound      Boolean              @default(false) @map("robots_txt_found")
+  robotsStatus        Int?                 @map("robots_status")
+  robotsBlocksAll     Boolean              @default(false) @map("robots_blocks_all")
+  robotsSitemaps      Json?                @map("robots_sitemaps")
+  sitemapFound        Boolean              @default(false) @map("sitemap_found")
+  sitemapUrl          String?              @map("sitemap_url") @db.VarChar(500)
+  sitemapUrlCount     Int                  @default(0) @map("sitemap_url_count") @db.UnsignedInt
+  sitemapGscZeroCount Int                  @default(0) @map("sitemap_gsc_zero_count") @db.UnsignedInt
+  sitemapOrphanSample Json?                @map("sitemap_orphan_sample")
+  summarySnapshot     Json?                @map("summary_snapshot")
+  errorMessage        String?              @map("error_message") @db.Text
+  startedAt           DateTime             @default(now()) @map("started_at") @db.DateTime(3)
+  completedAt         DateTime?            @map("completed_at") @db.DateTime(3)
+
+  workspace   Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy User                 @relation(fields: [triggeredByUserId], references: [id], onDelete: Cascade)
+  pages       TechnicalPageAudit[]
+
+  @@index([workspaceId, projectId, startedAt])
+  @@map("technical_audit_runs")
+}
+
+model TechnicalPageAudit {
+  id                    String   @id @default(cuid()) @db.VarChar(30)
+  auditRunId            String   @map("audit_run_id") @db.VarChar(30)
+  workspaceId           String   @map("workspace_id") @db.VarChar(30)
+  projectId             String   @map("project_id") @db.VarChar(30)
+  url                   String   @db.VarChar(1000)
+  finalUrl              String?  @map("final_url") @db.VarChar(1000)
+  normalizedPath        String   @map("normalized_path") @db.VarChar(500)
+  httpStatus            Int?     @map("http_status")
+  redirectCount         Int      @default(0) @map("redirect_count") @db.UnsignedInt
+  fetchError            String?  @map("fetch_error") @db.VarChar(500)
+  title                 String?  @db.VarChar(500)
+  titleLength           Int      @default(0) @map("title_length") @db.UnsignedInt
+  metaDescription       String?  @map("meta_description") @db.Text
+  metaDescriptionLength Int      @default(0) @map("meta_description_length") @db.UnsignedInt
+  canonicalUrl          String?  @map("canonical_url") @db.VarChar(1000)
+  metaRobots            String?  @map("meta_robots") @db.VarChar(255)
+  isNoindex             Boolean  @default(false) @map("is_noindex")
+  h1Count               Int      @default(0) @map("h1_count") @db.UnsignedInt
+  h1Text                String?  @map("h1_text") @db.VarChar(500)
+  h2Count               Int      @default(0) @map("h2_count") @db.UnsignedInt
+  wordCount             Int      @default(0) @map("word_count") @db.UnsignedInt
+  totalImages           Int      @default(0) @map("total_images") @db.UnsignedInt
+  missingAltImages      Int      @default(0) @map("missing_alt_images") @db.UnsignedInt
+  internalLinksCount    Int      @default(0) @map("internal_links_count") @db.UnsignedInt
+  schemaTypes           Json?    @map("schema_types")
+  issues                Json
+  criticalCount         Int      @default(0) @map("critical_count") @db.UnsignedInt
+  warningCount          Int      @default(0) @map("warning_count") @db.UnsignedInt
+  createdAt             DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  auditRun  TechnicalAuditRun @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([auditRunId])
+  @@index([workspaceId, projectId])
+  @@map("technical_page_audits")
 }

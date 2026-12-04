@@ -153,3 +153,77 @@ export async function deleteProject(
 
   return { deleted: true };
 }
+
+export async function clearProjectSyncedData(
+  userId: string,
+  projectId: string,
+  ipAddress?: string,
+  client: PrismaClient = prisma
+) {
+  const { project } = await requireProjectAccess(userId, projectId, "ADMIN", client);
+
+  const deletedCounts = await client.$transaction(async (tx) => {
+    const reports = await tx.report.deleteMany({ where: { projectId } });
+    const aiUsageLogs = await tx.aiUsageLog.deleteMany({ where: { projectId } });
+    const aiInterpretations = await tx.aiFindingInterpretation.deleteMany({
+      where: { analysisRun: { projectId } },
+    });
+    const aiRunSummaries = await tx.aiRunSummary.deleteMany({ where: { projectId } });
+    const seoFindings = await tx.seoFinding.deleteMany({ where: { projectId } });
+    const analysisRuns = await tx.analysisRun.deleteMany({ where: { projectId } });
+
+    const gscDailySite = await tx.gscDailySiteMetric.deleteMany({ where: { projectId } });
+    const gscDailyPage = await tx.gscDailyPageMetric.deleteMany({ where: { projectId } });
+    const gscDailyQuery = await tx.gscDailyQueryMetric.deleteMany({ where: { projectId } });
+    const gscPageQuery = await tx.gscPageQueryMetric.deleteMany({ where: { projectId } });
+    const gscCountryDevice = await tx.gscCountryDeviceMetric.deleteMany({ where: { projectId } });
+
+    const ga4LandingPage = await tx.ga4LandingPageMetric.deleteMany({ where: { projectId } });
+    const ga4CountryDevice = await tx.ga4CountryDeviceMetric.deleteMany({ where: { projectId } });
+
+    const syncLogs = await tx.syncLog.deleteMany({ where: { projectId } });
+    const syncJobs = await tx.syncJob.deleteMany({ where: { projectId } });
+
+    const counts = {
+      reports: reports.count,
+      aiUsageLogs: aiUsageLogs.count,
+      aiInterpretations: aiInterpretations.count,
+      aiRunSummaries: aiRunSummaries.count,
+      seoFindings: seoFindings.count,
+      analysisRuns: analysisRuns.count,
+      gscDailySite: gscDailySite.count,
+      gscDailyPage: gscDailyPage.count,
+      gscDailyQuery: gscDailyQuery.count,
+      gscPageQuery: gscPageQuery.count,
+      gscCountryDevice: gscCountryDevice.count,
+      ga4LandingPage: ga4LandingPage.count,
+      ga4CountryDevice: ga4CountryDevice.count,
+      syncLogs: syncLogs.count,
+      syncJobs: syncJobs.count,
+    };
+
+    await writeAuditLog(
+      {
+        workspaceId: project.workspaceId,
+        userId,
+        action: "project.data_cleared",
+        entityType: "project",
+        entityId: projectId,
+        metadata: {
+          projectName: project.name,
+          deletedCounts: counts,
+        },
+        ipAddress,
+      },
+      tx as unknown as PrismaClient
+    );
+
+    return counts;
+  }, { timeout: 30000, maxWait: 10000 });
+
+  return {
+    cleared: true,
+    projectId: project.id,
+    deletedCounts,
+  };
+}

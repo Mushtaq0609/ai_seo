@@ -32,6 +32,10 @@ A multi-tenant, freemium SaaS platform built with **Next.js (App Router)**, **Ty
   - Defensive HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-DNS-Prefetch-Control`), enhanced secret redaction in `lib/logger.ts`, and `/api/health` returning `{ status: "ok", db: "connected" }`
   - Clean Google token revocation & cascade cleanup for `DELETE /api/workspaces/[workspaceId]` and `DELETE /api/account/profile`
   - Bounded HTTP cron window (`POST /api/cron/sync`), composite MySQL indexes on high-volume GSC & `SyncJob` tables, and repeatable standalone bundling via `npm run package:standalone` (`scripts/package-standalone.mjs`)
+- **Phase 10 Query Movements & Standalone Technical SEO Audit:**
+  - Deterministic query movement classification (`Lost`, `Gained`, `Needs Work`, noise `< 50` impressions excluded) via `lib/analytics/query-movements.ts`, `GET /api/projects/[projectId]/analytics/query-movements`, and the **Query Movements** tab in `/app/projects/[projectId]/analytics`
+  - SSRF-safe on-page & crawlability auditor (`lib/technical/*`, `cheerio` + `fast-xml-parser`) checking `robots.txt`, XML sitemaps/indexes vs. GSC page coverage, and up to 25 top project URLs (HTTP status, redirects, titles/meta lengths & duplicates, canonicals, `noindex`, H1/H2, word count, missing image `alt`, internal links, and JSON-LD schema)
+  - Standalone Technical SEO UI (`/app/projects/[projectId]/technical`) and APIs (`/api/projects/[projectId]/technical/audits`)
 
 ## Local Development Setup
 

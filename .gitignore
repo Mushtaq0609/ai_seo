@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Compiled scripts / builds
+dist/
+build/
+
+# Environment variables (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# TypeScript incremental build cache
+tsconfig.tsbuildinfo
+
+# Logs & runtime artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Testing & coverage
+coverage/
+.vitest/
+playwright-report/
+test-results/

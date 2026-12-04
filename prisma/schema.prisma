@@ -1,0 +1,744 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum GoogleConnectionStatus {
+  ACTIVE
+  REVOKED
+  ERROR
+}
+
+enum GscPropertyType {
+  DOMAIN
+  URL_PREFIX
+}
+
+enum SyncJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum AnalysisRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum FindingSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum FindingConfidence {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum AiSummaryStatus {
+  COMPLETED
+  FAILED
+}
+
+enum AiPriority {
+  P1
+  P2
+  P3
+}
+
+enum AiUsageStatus {
+  SUCCESS
+  FAILED
+}
+
+enum ReportStatus {
+  COMPLETED
+  FAILED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum BillingProviderType {
+  MANUAL
+  NONE
+}
+
+model Plan {
+  id                String                  @id @default(cuid()) @db.VarChar(30)
+  code              String                  @unique @db.VarChar(50)
+  name              String                  @db.VarChar(80)
+  description       String?                 @db.VarChar(255)
+  monthlyPriceCents Int                     @default(0) @map("monthly_price_cents") @db.UnsignedInt
+  currency          String                  @default("USD") @db.VarChar(8)
+  limits            Json
+  isPublic          Boolean                 @default(true) @map("is_public")
+  isActive          Boolean                 @default(true) @map("is_active")
+  createdAt         DateTime                @default(now()) @map("created_at") @db.DateTime(3)
+  workspaces        Workspace[]
+  subscriptions     WorkspaceSubscription[]
+
+  @@map("plans")
+}
+
+model User {
+  id                      String                   @id @default(cuid()) @db.VarChar(30)
+  name                    String                   @db.VarChar(120)
+  email                   String                   @unique @db.VarChar(255)
+  passwordHash            String                   @map("password_hash") @db.VarChar(255)
+  emailVerifiedAt         DateTime?                @map("email_verified_at") @db.DateTime(3)
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt               DateTime                 @updatedAt @map("updated_at") @db.DateTime(3)
+  sessions                Session[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens     PasswordResetToken[]
+  ownedWorkspaces         Workspace[]              @relation("WorkspaceOwner")
+  memberships             WorkspaceMember[]
+  googleConnections       GoogleConnection[]
+  triggeredAnalysisRuns   AnalysisRun[]
+  reports                 Report[]
+  auditLogs               AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  userId    String   @map("user_id") @db.VarChar(30)
+  tokenHash String   @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime @map("expires_at") @db.DateTime(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid()) @db.VarChar(30)
+  userId    String    @map("user_id") @db.VarChar(30)
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at") @db.DateTime(3)
+  usedAt    DateTime? @map("used_at") @db.DateTime(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid()) @db.VarChar(30)
+  userId    String    @map("user_id") @db.VarChar(30)
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at") @db.DateTime(3)
+  usedAt    DateTime? @map("used_at") @db.DateTime(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Workspace {
+  id                String             @id @default(cuid()) @db.VarChar(30)
+  name              String             @db.VarChar(120)
+  slug              String             @unique @db.VarChar(120)
+  ownerId           String             @map("owner_id") @db.VarChar(30)
+  planId            String?            @map("plan_id") @db.VarChar(30)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
+  owner             User               @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  plan              Plan?              @relation(fields: [planId], references: [id])
+  members           WorkspaceMember[]
+  projects          Project[]
+  googleConnections GoogleConnection[]
+  syncJobs          SyncJob[]
+  analysisRuns      AnalysisRun[]
+  seoFindings       SeoFinding[]
+  aiRunSummaries    AiRunSummary[]
+  aiInterpretations AiFindingInterpretation[]
+  aiUsageLogs       AiUsageLog[]
+  reports           Report[]
+  subscription      WorkspaceSubscription?
+  monthlyUsages     MonthlyUsage[]
+  auditLogs         AuditLog[]
+
+  @@index([ownerId])
+  @@index([planId])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(cuid()) @db.VarChar(30)
+  workspaceId String        @map("workspace_id") @db.VarChar(30)
+  userId      String        @map("user_id") @db.VarChar(30)
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+model Project {
+  id                         String                   @id @default(cuid()) @db.VarChar(30)
+  workspaceId                String                   @map("workspace_id") @db.VarChar(30)
+  name                       String                   @db.VarChar(120)
+  websiteDomain              String                   @map("website_domain") @db.VarChar(255)
+  websiteUrl                 String                   @map("website_url") @db.VarChar(500)
+  timezone                   String                   @default("UTC") @db.VarChar(64)
+  country                    String                   @default("US") @db.VarChar(8)
+  preferredReportingSettings Json?                    @map("preferred_reporting_settings")
+  createdAt                  DateTime                 @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt                  DateTime                 @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace            Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  gscProperties        GscProperty[]
+  gscDailySiteMetrics  GscDailySiteMetric[]
+  gscDailyPageMetrics  GscDailyPageMetric[]
+  gscDailyQueryMetrics GscDailyQueryMetric[]
+  gscPageQueryMetrics  GscPageQueryMetric[]
+  gscCountryDevice     GscCountryDeviceMetric[]
+  ga4Properties        Ga4Property[]
+  ga4LandingPages      Ga4LandingPageMetric[]
+  ga4CountryDevice     Ga4CountryDeviceMetric[]
+  syncJobs             SyncJob[]
+  syncLogs             SyncLog[]
+  analysisRuns         AnalysisRun[]
+  seoFindings          SeoFinding[]
+  aiRunSummaries       AiRunSummary[]
+  aiUsageLogs          AiUsageLog[]
+  reports              Report[]
+
+  @@index([workspaceId, createdAt])
+  @@map("projects")
+}
+
+model GoogleConnection {
+  id                    String                 @id @default(cuid()) @db.VarChar(30)
+  workspaceId           String                 @map("workspace_id") @db.VarChar(30)
+  userId                String                 @map("user_id") @db.VarChar(30)
+  googleEmail           String                 @map("google_email") @db.VarChar(255)
+  encryptedAccessToken  String                 @map("encrypted_access_token") @db.Text
+  encryptedRefreshToken String?                @map("encrypted_refresh_token") @db.Text
+  tokenExpiresAt        DateTime?              @map("token_expires_at") @db.DateTime(3)
+  scopes                String                 @db.Text
+  status                GoogleConnectionStatus @default(ACTIVE)
+  lastError             String?                @map("last_error") @db.VarChar(500)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gscProperties GscProperty[]
+  ga4Properties Ga4Property[]
+
+  @@unique([workspaceId, googleEmail])
+  @@index([workspaceId, status])
+  @@map("google_connections")
+}
+
+model GscProperty {
+  id                 String          @id @default(cuid()) @db.VarChar(30)
+  projectId          String          @map("project_id") @db.VarChar(30)
+  googleConnectionId String          @map("google_connection_id") @db.VarChar(30)
+  siteUrl            String          @map("site_url") @db.VarChar(500)
+  siteUrlHash        String          @map("site_url_hash") @db.Char(64)
+  propertyType       GscPropertyType @map("property_type")
+  permissionLevel    String          @map("permission_level") @db.VarChar(64)
+  isSelected         Boolean         @default(false) @map("is_selected")
+  lastVerifiedAt     DateTime?       @map("last_verified_at") @db.DateTime(3)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
+
+  project             Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  googleConnection    GoogleConnection         @relation(fields: [googleConnectionId], references: [id], onDelete: Cascade)
+  dailySiteMetrics    GscDailySiteMetric[]
+  dailyPageMetrics    GscDailyPageMetric[]
+  dailyQueryMetrics   GscDailyQueryMetric[]
+  pageQueryMetrics    GscPageQueryMetric[]
+  countryDeviceMetrics GscCountryDeviceMetric[]
+
+  @@unique([projectId, siteUrlHash])
+  @@index([projectId, isSelected])
+  @@index([googleConnectionId])
+  @@map("gsc_properties")
+}
+
+model GscDailySiteMetric {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId     String   @map("project_id") @db.VarChar(30)
+  gscPropertyId String   @map("gsc_property_id") @db.VarChar(30)
+  date          DateTime @db.Date
+  clicks        Int      @db.UnsignedInt
+  impressions   Int      @db.UnsignedInt
+  ctr           Float
+  position      Float
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  gscProperty GscProperty @relation(fields: [gscPropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, gscPropertyId, date])
+  @@index([projectId, date])
+  @@map("gsc_daily_site_metrics")
+}
+
+model GscDailyPageMetric {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId     String   @map("project_id") @db.VarChar(30)
+  gscPropertyId String   @map("gsc_property_id") @db.VarChar(30)
+  date          DateTime @db.Date
+  pageUrl       String   @map("page_url") @db.VarChar(1000)
+  pageHash      String   @map("page_hash") @db.Char(64)
+  clicks        Int      @db.UnsignedInt
+  impressions   Int      @db.UnsignedInt
+  ctr           Float
+  position      Float
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  gscProperty GscProperty @relation(fields: [gscPropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, gscPropertyId, date, pageHash])
+  @@index([projectId, date])
+  @@index([projectId, gscPropertyId, pageHash, date])
+  @@map("gsc_daily_page_metrics")
+}
+
+model GscDailyQueryMetric {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId     String   @map("project_id") @db.VarChar(30)
+  gscPropertyId String   @map("gsc_property_id") @db.VarChar(30)
+  date          DateTime @db.Date
+  query         String   @db.VarChar(500)
+  queryHash     String   @map("query_hash") @db.Char(64)
+  clicks        Int      @db.UnsignedInt
+  impressions   Int      @db.UnsignedInt
+  ctr           Float
+  position      Float
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  gscProperty GscProperty @relation(fields: [gscPropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, gscPropertyId, date, queryHash])
+  @@index([projectId, date])
+  @@map("gsc_daily_query_metrics")
+}
+
+model GscPageQueryMetric {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId     String   @map("project_id") @db.VarChar(30)
+  gscPropertyId String   @map("gsc_property_id") @db.VarChar(30)
+  date          DateTime @db.Date
+  pageUrl       String   @map("page_url") @db.VarChar(1000)
+  pageHash      String   @map("page_hash") @db.Char(64)
+  query         String   @db.VarChar(500)
+  queryHash     String   @map("query_hash") @db.Char(64)
+  clicks        Int      @db.UnsignedInt
+  impressions   Int      @db.UnsignedInt
+  ctr           Float
+  position      Float
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  gscProperty GscProperty @relation(fields: [gscPropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, gscPropertyId, date, pageHash, queryHash])
+  @@index([projectId, date])
+  @@index([projectId, queryHash, date])
+  @@index([projectId, gscPropertyId, queryHash, date])
+  @@map("gsc_page_query_metrics")
+}
+
+model GscCountryDeviceMetric {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId     String   @map("project_id") @db.VarChar(30)
+  gscPropertyId String   @map("gsc_property_id") @db.VarChar(30)
+  date          DateTime @db.Date
+  country       String   @db.VarChar(16)
+  device        String   @db.VarChar(32)
+  clicks        Int      @db.UnsignedInt
+  impressions   Int      @db.UnsignedInt
+  ctr           Float
+  position      Float
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  gscProperty GscProperty @relation(fields: [gscPropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, gscPropertyId, date, country, device])
+  @@index([projectId, date])
+  @@map("gsc_country_device_metrics")
+}
+
+model Ga4Property {
+  id                 String    @id @default(cuid()) @db.VarChar(30)
+  projectId          String    @map("project_id") @db.VarChar(30)
+  googleConnectionId String    @map("google_connection_id") @db.VarChar(30)
+  propertyId         String    @map("property_id") @db.VarChar(64)
+  displayName        String    @map("display_name") @db.VarChar(255)
+  accountName        String?   @map("account_name") @db.VarChar(255)
+  isSelected         Boolean   @default(false) @map("is_selected")
+  lastVerifiedAt     DateTime? @map("last_verified_at") @db.DateTime(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  project              Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  googleConnection     GoogleConnection         @relation(fields: [googleConnectionId], references: [id], onDelete: Cascade)
+  landingPageMetrics   Ga4LandingPageMetric[]
+  countryDeviceMetrics Ga4CountryDeviceMetric[]
+
+  @@unique([projectId, propertyId])
+  @@index([projectId, isSelected])
+  @@index([googleConnectionId])
+  @@map("ga4_properties")
+}
+
+model Ga4LandingPageMetric {
+  id              BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId       String   @map("project_id") @db.VarChar(30)
+  ga4PropertyId   String   @map("ga4_property_id") @db.VarChar(30)
+  date            DateTime @db.Date
+  landingPage     String   @map("landing_page") @db.VarChar(1000)
+  landingPageHash String   @map("landing_page_hash") @db.Char(64)
+  sessions        Int      @db.UnsignedInt
+  engagedSessions Int      @map("engaged_sessions") @db.UnsignedInt
+  engagementRate  Float    @map("engagement_rate")
+  keyEvents       Int      @map("key_events") @db.UnsignedInt
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ga4Property Ga4Property @relation(fields: [ga4PropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, ga4PropertyId, date, landingPageHash])
+  @@index([projectId, date])
+  @@map("ga4_landing_page_metrics")
+}
+
+model Ga4CountryDeviceMetric {
+  id              BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId       String   @map("project_id") @db.VarChar(30)
+  ga4PropertyId   String   @map("ga4_property_id") @db.VarChar(30)
+  date            DateTime @db.Date
+  country         String   @db.VarChar(120)
+  deviceCategory  String   @map("device_category") @db.VarChar(32)
+  sessions        Int      @db.UnsignedInt
+  engagedSessions Int      @map("engaged_sessions") @db.UnsignedInt
+  engagementRate  Float    @map("engagement_rate")
+  keyEvents       Int      @map("key_events") @db.UnsignedInt
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ga4Property Ga4Property @relation(fields: [ga4PropertyId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, ga4PropertyId, date, country, deviceCategory])
+  @@index([projectId, date])
+  @@map("ga4_country_device_metrics")
+}
+
+model SyncJob {
+  id          String        @id @default(cuid()) @db.VarChar(30)
+  workspaceId String        @map("workspace_id") @db.VarChar(30)
+  projectId   String        @map("project_id") @db.VarChar(30)
+  type        String        @db.VarChar(64)
+  status      SyncJobStatus @default(PENDING)
+  payload     Json
+  progress    Json?
+  attempts    Int           @default(0)
+  maxAttempts Int           @default(3) @map("max_attempts")
+  lockedAt    DateTime?     @map("locked_at") @db.DateTime(3)
+  lockedBy    String?       @map("locked_by") @db.VarChar(64)
+  nextRunAt   DateTime      @default(now()) @map("next_run_at") @db.DateTime(3)
+  lastError   String?       @map("last_error") @db.Text
+  completedAt DateTime?     @map("completed_at") @db.DateTime(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  syncLogs  SyncLog[]
+
+  @@index([status, nextRunAt])
+  @@index([status, lockedAt])
+  @@index([workspaceId, projectId, status])
+  @@map("sync_jobs")
+}
+
+model SyncLog {
+  id           String    @id @default(cuid()) @db.VarChar(30)
+  projectId    String    @map("project_id") @db.VarChar(30)
+  syncJobId    String?   @map("sync_job_id") @db.VarChar(30)
+  source       String    @db.VarChar(16)
+  status       String    @db.VarChar(32)
+  dateFrom     DateTime  @map("date_from") @db.Date
+  dateTo       DateTime  @map("date_to") @db.Date
+  rowsImported Int       @default(0) @map("rows_imported")
+  isPartial    Boolean   @default(false) @map("is_partial")
+  message      String?   @db.Text
+  startedAt    DateTime  @default(now()) @map("started_at") @db.DateTime(3)
+  finishedAt   DateTime? @map("finished_at") @db.DateTime(3)
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  syncJob SyncJob? @relation(fields: [syncJobId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, startedAt])
+  @@index([syncJobId])
+  @@map("sync_logs")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  workspaceId String?  @map("workspace_id") @db.VarChar(30)
+  userId      String?  @map("user_id") @db.VarChar(30)
+  action      String   @db.VarChar(100)
+  entityType  String   @map("entity_type") @db.VarChar(100)
+  entityId    String?  @map("entity_id") @db.VarChar(64)
+  metadata    Json?
+  ipAddress   String?  @map("ip_address") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+model RateLimit {
+  id      String   @id @default(cuid()) @db.VarChar(30)
+  key     String   @unique @db.VarChar(191)
+  count   Int      @default(0)
+  resetAt DateTime @map("reset_at") @db.DateTime(3)
+
+  @@index([resetAt])
+  @@map("rate_limits")
+}
+
+model AnalysisRun {
+  id                  String            @id @default(cuid()) @db.VarChar(30)
+  workspaceId         String            @map("workspace_id") @db.VarChar(30)
+  projectId           String            @map("project_id") @db.VarChar(30)
+  triggeredByUserId   String            @map("triggered_by_user_id") @db.VarChar(30)
+  status              AnalysisRunStatus @default(PENDING)
+  preset              String            @db.VarChar(32)
+  dateFrom            DateTime          @map("date_from") @db.Date
+  dateTo              DateTime          @map("date_to") @db.Date
+  compareMode         String            @map("compare_mode") @db.VarChar(32)
+  compareFrom         DateTime          @map("compare_from") @db.Date
+  compareTo           DateTime          @map("compare_to") @db.Date
+  thresholdsVersion   String            @map("thresholds_version") @db.VarChar(32)
+  dataQualitySnapshot Json              @map("data_quality_snapshot")
+  findingsCount       Int               @default(0) @map("findings_count")
+  startedAt           DateTime          @default(now()) @map("started_at") @db.DateTime(3)
+  completedAt         DateTime?         @map("completed_at") @db.DateTime(3)
+  errorMessage        String?           @map("error_message") @db.Text
+
+  workspace       Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project         Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy     User                      @relation(fields: [triggeredByUserId], references: [id], onDelete: Cascade)
+  findings        SeoFinding[]
+  aiSummary       AiRunSummary?
+  interpretations AiFindingInterpretation[]
+  aiUsageLogs     AiUsageLog[]
+  reports         Report[]
+
+  @@index([workspaceId, projectId, startedAt])
+  @@index([projectId, status])
+  @@map("analysis_runs")
+}
+
+model SeoFinding {
+  id                    String            @id @default(cuid()) @db.VarChar(30)
+  analysisRunId         String            @map("analysis_run_id") @db.VarChar(30)
+  workspaceId           String            @map("workspace_id") @db.VarChar(30)
+  projectId             String            @map("project_id") @db.VarChar(30)
+  ruleId                String            @map("rule_id") @db.VarChar(80)
+  category              String            @db.VarChar(64)
+  severity              FindingSeverity
+  confidence            FindingConfidence
+  title                 String            @db.VarChar(255)
+  measuredFact          String            @map("measured_fact") @db.Text
+  calculatedObservation String            @map("calculated_observation") @db.Text
+  diagnosticHypothesis  String            @map("diagnostic_hypothesis") @db.Text
+  recommendedNextStep   String            @map("recommended_next_step") @db.Text
+  affectedUrl           String?           @map("affected_url") @db.VarChar(1000)
+  affectedQuery         String?           @map("affected_query") @db.VarChar(500)
+  relatedEntities       Json?             @map("related_entities")
+  evidence              Json
+  dataLimitations       Json?             @map("data_limitations")
+  createdAt             DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+
+  analysisRun      AnalysisRun              @relation(fields: [analysisRunId], references: [id], onDelete: Cascade)
+  workspace        Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project          Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  aiInterpretation AiFindingInterpretation?
+
+  @@index([analysisRunId, severity])
+  @@index([workspaceId, projectId, category])
+  @@map("seo_findings")
+}
+
+model AiRunSummary {
+  id               String          @id @default(cuid()) @db.VarChar(30)
+  analysisRunId    String          @unique @map("analysis_run_id") @db.VarChar(30)
+  workspaceId      String          @map("workspace_id") @db.VarChar(30)
+  projectId        String          @map("project_id") @db.VarChar(30)
+  model            String          @db.VarChar(64)
+  promptVersion    String          @map("prompt_version") @db.VarChar(64)
+  inputHash        String          @map("input_hash") @db.Char(64)
+  executiveSummary String          @map("executive_summary") @db.Text
+  priorityThemes   Json            @map("priority_themes")
+  dataCaveats      String          @map("data_caveats") @db.Text
+  status           AiSummaryStatus @default(COMPLETED)
+  errorMessage     String?         @map("error_message") @db.Text
+  createdAt        DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+
+  analysisRun AnalysisRun @relation(fields: [analysisRunId], references: [id], onDelete: Cascade)
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, projectId, createdAt])
+  @@map("ai_run_summaries")
+}
+
+model AiFindingInterpretation {
+  id                       String     @id @default(cuid()) @db.VarChar(30)
+  seoFindingId             String     @unique @map("seo_finding_id") @db.VarChar(30)
+  analysisRunId            String     @map("analysis_run_id") @db.VarChar(30)
+  workspaceId              String     @map("workspace_id") @db.VarChar(30)
+  model                    String     @db.VarChar(64)
+  inputHash                String     @map("input_hash") @db.Char(64)
+  plainEnglishExplanation  String     @map("plain_english_explanation") @db.Text
+  whyItMatters             String     @map("why_it_matters") @db.Text
+  whatDataIndicates        String     @map("what_data_indicates") @db.Text
+  whatItDoesNotProve       String     @map("what_it_does_not_prove") @db.Text
+  recommendedAction        String     @map("recommended_action") @db.Text
+  implementationPriority   AiPriority @map("implementation_priority")
+  expectedDirection        String     @map("expected_direction") @db.Text
+  verificationMethod       String     @map("verification_method") @db.Text
+  confidenceAndLimitations String     @map("confidence_and_limitations") @db.Text
+  createdAt                DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+
+  seoFinding  SeoFinding  @relation(fields: [seoFindingId], references: [id], onDelete: Cascade)
+  analysisRun AnalysisRun @relation(fields: [analysisRunId], references: [id], onDelete: Cascade)
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([analysisRunId])
+  @@index([workspaceId, inputHash])
+  @@map("ai_finding_interpretations")
+}
+
+model AiUsageLog {
+  id               String        @id @default(cuid()) @db.VarChar(30)
+  workspaceId      String        @map("workspace_id") @db.VarChar(30)
+  projectId        String        @map("project_id") @db.VarChar(30)
+  analysisRunId    String?       @map("analysis_run_id") @db.VarChar(30)
+  model            String        @db.VarChar(64)
+  promptTokens     Int           @default(0) @map("prompt_tokens") @db.UnsignedInt
+  completionTokens Int           @default(0) @map("completion_tokens") @db.UnsignedInt
+  totalTokens      Int           @default(0) @map("total_tokens") @db.UnsignedInt
+  estimatedCostUsd Decimal       @default(0) @map("estimated_cost_usd") @db.Decimal(10, 6)
+  cacheHit         Boolean       @default(false) @map("cache_hit")
+  status           AiUsageStatus @default(SUCCESS)
+  errorMessage     String?       @map("error_message") @db.Text
+  createdAt        DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysisRun AnalysisRun? @relation(fields: [analysisRunId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([projectId, createdAt])
+  @@map("ai_usage_logs")
+}
+
+model Report {
+  id               String       @id @default(cuid()) @db.VarChar(30)
+  workspaceId      String       @map("workspace_id") @db.VarChar(30)
+  projectId        String       @map("project_id") @db.VarChar(30)
+  createdByUserId  String       @map("created_by_user_id") @db.VarChar(30)
+  analysisRunId    String?      @map("analysis_run_id") @db.VarChar(30)
+  title            String       @db.VarChar(255)
+  preset           String       @db.VarChar(32)
+  dateFrom         DateTime     @map("date_from") @db.Date
+  dateTo           DateTime     @map("date_to") @db.Date
+  compareMode      String       @map("compare_mode") @db.VarChar(32)
+  compareFrom      DateTime     @map("compare_from") @db.Date
+  compareTo        DateTime     @map("compare_to") @db.Date
+  includedSections Json         @map("included_sections")
+  snapshotData     Json         @map("snapshot_data")
+  status           ReportStatus @default(COMPLETED)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User         @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  analysisRun AnalysisRun? @relation(fields: [analysisRunId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, projectId, createdAt])
+  @@index([analysisRunId])
+  @@map("reports")
+}
+
+model WorkspaceSubscription {
+  id                     String              @id @default(cuid()) @db.VarChar(30)
+  workspaceId            String              @unique @map("workspace_id") @db.VarChar(30)
+  planId                 String              @map("plan_id") @db.VarChar(30)
+  status                 SubscriptionStatus  @default(ACTIVE)
+  provider               BillingProviderType @default(NONE)
+  externalCustomerId     String?             @map("external_customer_id") @db.VarChar(191)
+  externalSubscriptionId String?             @map("external_subscription_id") @db.VarChar(191)
+  currentPeriodStart     DateTime            @map("current_period_start") @db.DateTime(3)
+  currentPeriodEnd       DateTime            @map("current_period_end") @db.DateTime(3)
+  cancelAtPeriodEnd      Boolean             @default(false) @map("cancel_at_period_end")
+  createdAt              DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan      Plan      @relation(fields: [planId], references: [id])
+
+  @@index([planId, status])
+  @@map("workspace_subscriptions")
+}
+
+model MonthlyUsage {
+  id                String   @id @default(cuid()) @db.VarChar(30)
+  workspaceId       String   @map("workspace_id") @db.VarChar(30)
+  periodKey         String   @map("period_key") @db.Char(7)
+  syncJobsCount     Int      @default(0) @map("sync_jobs_count") @db.UnsignedInt
+  analysisRunsCount Int      @default(0) @map("analysis_runs_count") @db.UnsignedInt
+  aiRunsCount       Int      @default(0) @map("ai_runs_count") @db.UnsignedInt
+  reportsCount      Int      @default(0) @map("reports_count") @db.UnsignedInt
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, periodKey])
+  @@index([periodKey])
+  @@map("monthly_usage")
+}

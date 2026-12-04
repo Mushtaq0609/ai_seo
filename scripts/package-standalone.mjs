@@ -60,11 +60,13 @@ if (!fs.existsSync(pdfFontsDir)) {
   );
 }
 
-const afmCount = fs
+const fontFiles = fs
   .readdirSync(pdfFontsDir)
-  .filter((name) => name.toLowerCase().endsWith(".afm")).length;
-if (afmCount === 0) {
-  fail("No .afm font files found in .next/standalone/node_modules/pdfkit/js/standard-fonts.");
+  .filter((name) => /\.(afm|cjs|mjs)$/i.test(name));
+if (fontFiles.length === 0) {
+  fail(
+    "No font files found in .next/standalone/node_modules/pdfkit/js/standard-fonts."
+  );
 }
 
 const checks = {
@@ -73,7 +75,7 @@ const checks = {
   publicDirCopied: hasPublicDir ? fs.existsSync(publicDest) : "skipped (no public/ directory)",
   prismaSchemaCopied: fs.existsSync(path.join(prismaDest, "schema.prisma")),
   prismaMigrationsCopied: fs.existsSync(path.join(prismaDest, "migrations")),
-  pdfkitStandardFontsCount: afmCount,
+  pdfkitStandardFontsCount: fontFiles.length,
   pdfkitDataPresent: fs.existsSync(pdfDataDir),
 };
 

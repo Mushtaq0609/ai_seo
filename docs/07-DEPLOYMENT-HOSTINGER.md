@@ -79,7 +79,7 @@ Running `next build` directly on shared hosting with ~1.5 GB RAM can hit OOM err
    NODE_OPTIONS="--max-old-space-size=1024" npm run build
    npm run package:standalone
    ```
-   `npm run package:standalone` copies `.next/static`, `public/` (if present), and `prisma/` (`schema.prisma`, `migrations/`, `seed.ts`) into `.next/standalone` and verifies `server.js` and `node_modules/pdfkit/js/standard-fonts/*.afm` are present.
+   `npm run package:standalone` copies `.next/static`, `public/` (if present), and `prisma/` (`schema.prisma`, `migrations/`, `seed.ts`) into `.next/standalone` and verifies `server.js` and `node_modules/pdfkit/js/standard-fonts` are present.
 3. **Upload to Hostinger:**
    - Upload the contents of `.next/standalone/` to your Hostinger app directory (e.g. `/home/uXXXXXXX/domains/yourdomain.com/app/`) via SFTP, rsync, or CI artifact deployment.
    - Ensure your production `.env` file resides in that directory with `600` permissions (`chmod 600 .env`).
